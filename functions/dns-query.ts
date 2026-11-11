@@ -1,6 +1,3 @@
-
-
-
 const DNS_MIME = "application/dns-message";
 
 /**
@@ -23,7 +20,6 @@ export default {
     const { method, url } = request;
     const parsedUrl = new URL(url);
 
-    // Path Filter: Drop random scanner bots instantly to protect your daily request quota
     if (parsedUrl.pathname !== DNS_PATH) {
       return new Response(`DoH Proxy is active. Route queries through: ${parsedUrl.origin}${DNS_PATH}`, {
         status: 404,
@@ -31,7 +27,6 @@ export default {
       });
     }
 
-    // Instant CORS preflight response
     if (method === "OPTIONS") {
       return new Response(null, {
         headers: {
@@ -46,13 +41,11 @@ export default {
     const isGet = method === "GET";
     const cache = caches.default;
 
-    // Serve from Cloudflare Edge Cache if available (Sub-2ms speeds)
     if (isGet) {
       const cachedResponse = await cache.match(request);
       if (cachedResponse) return cachedResponse;
     }
 
-    // Dynamically append search queries (for GET requests) and point to your chosen provider
     const targetUrl = UPSTREAM_DOH_ENDPOINT + parsedUrl.search;
     
     try {
@@ -63,15 +56,14 @@ export default {
           "Content-Type": DNS_MIME,
           "User-Agent": "DoH-Edge/3.0",
         },
-        body: method === "POST" ? request.body : null, // Zero-buffer streaming pass-through
+        body: method === "POST" ? request.body : null,
       });
 
-      // Clone and modify headers for the client
       const responseHeaders = new Headers(upstreamResponse.headers);
       responseHeaders.set("Access-Control-Allow-Origin", "*");
       
       if (isGet && upstreamResponse.ok) {
-        responseHeaders.set("Cache-Control", "public, max-age=60"); // 60-second local edge memory cache
+        responseHeaders.set("Cache-Control", "public, max-age=60");
       }
 
       const finalizedResponse = new Response(upstreamResponse.body, {
@@ -79,7 +71,6 @@ export default {
         headers: responseHeaders,
       });
 
-      // Save to cache asynchronously in the background without making the user wait
       if (isGet && upstreamResponse.ok) {
         ctx.waitUntil(cache.put(request, finalizedResponse.clone()));
       }
