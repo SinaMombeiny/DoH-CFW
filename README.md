@@ -19,17 +19,6 @@ While this architecture mitigates hostname-level blocking of public resolvers, i
 - **Bounded Validation & Fault Isolation** — Validates DNS wire payload bounds (`12`–`4096` bytes) and MIME types prior to upstream dispatch, and enforces a `3.8 s` (`3800 ms`) timeout via `AbortSignal.timeout`, returning bodyless `502` responses on upstream errors.
 - **Zero-Hardcoded-Secrets Configuration** — A deployment's endpoint path and upstream URL are not stored in source control; `wrangler.jsonc` enforces both `DNS_PATH` and `UPSTREAM` as required encrypted secrets and disables edge observability logs (`observability.enabled = false`) and preview URLs.
 
-## Table of Contents
-
-- [Architecture & Request Lifecycle](#architecture--request-lifecycle)
-- [Verification & Automated Test Suite](#verification--automated-test-suite)
-- [Configuration & Upstream Resolvers](#configuration--upstream-resolvers)
-- [Deployment](#deployment)
-- [Client Integration](#client-integration)
-- [Threat Model & Security Considerations](#threat-model--security-considerations)
-- [Limitations and Future Work](#limitations-and-future-work)
-- [References](#references)
-
 ---
 
 ## Architecture & Request Lifecycle
