@@ -1,84 +1,87 @@
 const DNS_MIME = "application/dns-message";
+const DEFAULT_UPSTREAM = "https://freedns.controld.com/family";
+const MIN_DNS_BYTES = 12; // DNS header size
+const MAX_DNS_BYTES = 4096;
+const TIMEOUT_MS = 3800;
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
+const CORS = { "Access-Control-Allow-Origin": "*" };
 
-/**
- * UPSTREAM DoH ENDPOINT CONFIGURATION
- * Change this URL to your preferred DNS-over-HTTPS provider.
- */
-const UPSTREAM_DOH_ENDPOINT = "https://freedns.controld.com/family";
+interface Env {
+  DNS_PATH?: string;
+  UPSTREAM?: string;
+}
 
-/**
- * CUSTOM PATH CONFIGURATION
- * Change this to whatever path you want your DNS to listen on.
- * Highly recommended to use a specific path to block unauthorized bot traffic.
- * Examples: "/dns-query", "/secure-dns", or "/" for the root domain.
- */
-const DNS_PATH = "/dns-query";
-
+/** Bodyless response: nothing here identifies the service. */
+const empty = (status: number, headers?: Record<string, string>) =>
+  new Response(null, { status, headers });
 
 export default {
-  async fetch(request: Request, env: any, ctx: ExecutionContext): Promise<Response> {
-    const { method, url } = request;
-    const parsedUrl = new URL(url);
+  async fetch(request, env): Promise<Response> {
+    const url = new URL(request.url);
+    // Fail closed: if DNS_PATH is unset, every request is a 404.
+    if (!env.DNS_PATH || url.pathname !== env.DNS_PATH) return empty(404);
 
-    if (parsedUrl.pathname !== DNS_PATH) {
-      return new Response(`DoH Proxy is active. Route queries through: ${parsedUrl.origin}${DNS_PATH}`, {
-        status: 404,
-        headers: { "Content-Type": "text/plain" },
-      });
-    }
+    let query: string | null = null;
+    let body: ArrayBuffer | null = null;
 
-    if (method === "OPTIONS") {
-      return new Response(null, {
-        headers: {
-          "Access-Control-Allow-Origin": "*",
+    switch (request.method) {
+      case "POST": {
+        const type = request.headers.get("Content-Type")?.split(";", 1)[0]?.trim().toLowerCase();
+        if (type !== DNS_MIME) return empty(415, CORS);
+        // Reject a declared oversize body before reading it.
+        if (Number(request.headers.get("Content-Length")) > MAX_DNS_BYTES) return empty(413, CORS);
+        body = await request.arrayBuffer().catch(() => null);
+        if (!body || body.byteLength < MIN_DNS_BYTES) return empty(400, CORS);
+        if (body.byteLength > MAX_DNS_BYTES) return empty(413, CORS);
+        break;
+      }
+      case "GET": {
+        query = url.searchParams.get("dns") ?? "";
+        const bytes = Math.floor((query.length * 3) / 4); // unpadded base64url
+        if (bytes > MAX_DNS_BYTES) return empty(414, CORS);
+        if (bytes < MIN_DNS_BYTES || query.length % 4 === 1 || !BASE64URL.test(query)) {
+          return empty(400, CORS);
+        }
+        break;
+      }
+      case "OPTIONS":
+        return empty(204, {
+          ...CORS,
           "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type, Accept",
           "Access-Control-Max-Age": "86400",
-        },
-      });
+        });
+      default:
+        return empty(405, { ...CORS, Allow: "GET, POST, OPTIONS" });
     }
 
-    const isGet = method === "GET";
-    const cache = caches.default;
-
-    if (isGet) {
-      const cachedResponse = await cache.match(request);
-      if (cachedResponse) return cachedResponse;
-    }
-
-    const targetUrl = UPSTREAM_DOH_ENDPOINT + parsedUrl.search;
-    
     try {
-      const upstreamResponse = await fetch(targetUrl, {
-        method: method,
-        headers: {
-          "Accept": DNS_MIME,
-          "Content-Type": DNS_MIME,
-          "User-Agent": "DoH-Edge/3.0",
-        },
-        body: method === "POST" ? request.body : null,
+      const target = new URL(env.UPSTREAM || DEFAULT_UPSTREAM);
+      if (query !== null) target.searchParams.set("dns", query);
+
+      // Only these headers go upstream: no client IP, cookies or user agent.
+      const headers: Record<string, string> = { Accept: DNS_MIME };
+      if (body) headers["Content-Type"] = DNS_MIME;
+
+      const upstream = await fetch(target, {
+        method: request.method,
+        headers,
+        body,
+        redirect: "manual",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
       });
 
-      const responseHeaders = new Headers(upstreamResponse.headers);
-      responseHeaders.set("Access-Control-Allow-Origin", "*");
-      
-      if (isGet && upstreamResponse.ok) {
-        responseHeaders.set("Cache-Control", "public, max-age=60");
+      if (upstream.status !== 200 || !upstream.headers.get("Content-Type")?.startsWith(DNS_MIME)) {
+        await upstream.body?.cancel();
+        return empty(502);
       }
 
-      const finalizedResponse = new Response(upstreamResponse.body, {
-        status: upstreamResponse.status,
-        headers: responseHeaders,
+      const policy = query !== null ? upstream.headers.get("Cache-Control") : null;
+      return new Response(upstream.body, {
+        headers: { ...CORS, "Content-Type": DNS_MIME, "Cache-Control": policy ?? "no-store" },
       });
-
-      if (isGet && upstreamResponse.ok) {
-        ctx.waitUntil(cache.put(request, finalizedResponse.clone()));
-      }
-
-      return finalizedResponse;
-
-    } catch (err: any) {
-      return new Response(`DNS Bridge Error: ${err.message}`, { status: 502 });
+    } catch {
+      return empty(502);
     }
   },
-};
+} satisfies ExportedHandler<Env>;
