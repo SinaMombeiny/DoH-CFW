@@ -1,24 +1,16 @@
 const DNS_MIME = "application/dns-message";
-const DEFAULT_UPSTREAM = "https://freedns.controld.com/family";
-const MIN_DNS_BYTES = 12; // DNS header size
+const MIN_DNS_BYTES = 12;
 const MAX_DNS_BYTES = 4096;
 const TIMEOUT_MS = 3800;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
-interface Env {
-  DNS_PATH?: string;
-  UPSTREAM?: string;
-}
-
-/** Bodyless response: nothing here identifies the service. */
 const empty = (status: number, headers?: Record<string, string>) =>
   new Response(null, { status, headers });
 
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
-    // Fail closed: if DNS_PATH is unset, every request is a 404.
     if (!env.DNS_PATH || url.pathname !== env.DNS_PATH) return empty(404);
 
     let query: string | null = null;
@@ -28,7 +20,6 @@ export default {
       case "POST": {
         const type = request.headers.get("Content-Type")?.split(";", 1)[0]?.trim().toLowerCase();
         if (type !== DNS_MIME) return empty(415, CORS);
-        // Reject a declared oversize body before reading it.
         if (Number(request.headers.get("Content-Length")) > MAX_DNS_BYTES) return empty(413, CORS);
         body = await request.arrayBuffer().catch(() => null);
         if (!body || body.byteLength < MIN_DNS_BYTES) return empty(400, CORS);
@@ -37,7 +28,7 @@ export default {
       }
       case "GET": {
         query = url.searchParams.get("dns") ?? "";
-        const bytes = Math.floor((query.length * 3) / 4); // unpadded base64url
+        const bytes = Math.floor((query.length * 3) / 4);
         if (bytes > MAX_DNS_BYTES) return empty(414, CORS);
         if (bytes < MIN_DNS_BYTES || query.length % 4 === 1 || !BASE64URL.test(query)) {
           return empty(400, CORS);
@@ -56,10 +47,9 @@ export default {
     }
 
     try {
-      const target = new URL(env.UPSTREAM || DEFAULT_UPSTREAM);
+      const target = new URL(env.UPSTREAM);
       if (query !== null) target.searchParams.set("dns", query);
 
-      // Only these headers go upstream: no client IP, cookies or user agent.
       const headers: Record<string, string> = { Accept: DNS_MIME };
       if (body) headers["Content-Type"] = DNS_MIME;
 
