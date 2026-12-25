@@ -117,7 +117,7 @@ Pick a neutral Worker name (`YOUR_NAME`) that does not advertise the service, as
    ```bash
    npx wrangler deploy --name YOUR_NAME
    ```
-   *(Overriding `--name` preserves the neutral placeholder `"name": "edge-app"` in `wrangler.jsonc`.)*
+   *(Overriding `--name` preserves the neutral placeholder `"name": "doh"` in `wrangler.jsonc`.)*
 
 ### Option 2: Wrangler CLI
 
