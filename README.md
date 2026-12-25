@@ -214,13 +214,6 @@ This is a third-party site and your URL contains a secret path. Inspect the XML 
 - Whether the client IP reaches the upstream resolver still needs to be checked on a live deployment.
 - The proxy does not help if Cloudflare or the Worker hostname is blocked.
 
-## References
-
-1. P. Hoffman and P. McManus, [RFC 8484: DNS Queries over HTTPS (DoH)](https://www.rfc-editor.org/rfc/rfc8484), 2018.
-2. Cloudflare, [HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/).
-3. Cloudflare, [Workers Builds troubleshooting](https://developers.cloudflare.com/workers/ci-cd/builds/troubleshoot/).
-4. [https-dns-proxy](https://github.com/aarond10/https_dns_proxy).
-
 ---
 
 Contributions, issue reports, and pull requests are welcome.
