@@ -1,3 +1,10 @@
 name = "doh"
-main = "functions/dns-query.ts"
-compatibility_date = "2026-05-05"
+main = "src/index.ts"
+compatibility_date = "2026-12-25"
+workers_dev = true
+
+[vars]
+UPSTREAM = "https://freedns.controld.com/family"
+
+[secrets]
+required = ["DNS_PATH"]
